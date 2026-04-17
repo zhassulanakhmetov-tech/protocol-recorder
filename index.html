@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Protocol AI Recorder</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #f0f2f5; color: #1c1e21; }
+        #timer { font-size: 64px; font-weight: 300; margin-bottom: 30px; font-variant-numeric: tabular-nums; }
+        .btn { width: 180px; height: 180px; border-radius: 50%; border: none; cursor: pointer; font-size: 20px; font-weight: bold; transition: all 0.3s ease; box-shadow: 0 10px 20px rgba(0,0,0,0.1); outline: none; }
+        .record { background: #ff4b2b; color: white; }
+        .record:hover { transform: scale(1.05); background: #ff416c; }
+        .stop { background: #1c1e21; color: white; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 75, 43, 0.4); } 70% { box-shadow: 0 0 0 20px rgba(255, 75, 43, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 75, 43, 0); } }
+        .status { margin-top: 30px; font-size: 16px; padding: 10px 20px; border-radius: 20px; background: white; }
+        .meeting-info { position: absolute; top: 20px; font-size: 14px; color: #606770; }
+    </style>
+</head>
+<body>
+    <div class="meeting-info" id="info">ID Встречи: загрузка...</div>
+    <div id="timer">00:00:00</div>
+    <button id="recordBtn" class="btn record">НАЧАТЬ ЗАПИСЬ</button>
+    <div class="status" id="status">Микрофон готов</div>
+
+    <script>
+        const urlParams = new URLSearchParams(window.location.search);
+        const meetingId = urlParams.get('id'); 
+        const n8nWebhook = "ВСТАВЬ_СЮДА_PRODUCTION_WEBHOOK_ИЗ_N8N";
+
+        document.getElementById('info').innerText = "ID Встречи: " + (meetingId || "не указан");
+
+        let mediaRecorder;
+        let audioChunks = [];
+        let startTime;
+        let timerInterval;
+
+        const recordBtn = document.getElementById('recordBtn');
+        const statusText = document.getElementById('status');
+        const timerText = document.getElementById('timer');
+
+        recordBtn.onclick = async () => {
+            if (!mediaRecorder || mediaRecorder.state === 'inactive') {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    mediaRecorder = new MediaRecorder(stream);
+                    audioChunks = [];
+
+                    mediaRecorder.ondataavailable = event => audioChunks.push(event.data);
+                    mediaRecorder.onstop = async () => {
+                        const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                        sendToN8N(audioBlob);
+                    };
+
+                    mediaRecorder.start();
+                    startTime = Date.now();
+                    timerInterval = setInterval(updateTimer, 1000);
+                    
+                    recordBtn.innerText = "ЗАВЕРШИТЬ";
+                    recordBtn.className = "btn stop";
+                    statusText.innerText = "🔴 ИДЕТ ЗАПИСЬ...";
+                } catch (err) {
+                    alert("Ошибка доступа к микрофону!");
+                }
+            } else {
+                mediaRecorder.stop();
+                clearInterval(timerInterval);
+                recordBtn.disabled = true;
+                recordBtn.innerText = "ОТПРАВКА...";
+                statusText.innerText = "Обработка и передача в n8n...";
+            }
+        };
+
+        function updateTimer() {
+            const diff = Date.now() - startTime;
+            const h = Math.floor(diff / 3600000).toString().padStart(2, '0');
+            const m = Math.floor((diff % 3600000) / 60000).toString().padStart(2, '0');
+            const s = Math.floor((diff % 60000) / 1000).toString().padStart(2, '0');
+            timerText.innerText = `${h}:${m}:${s}`;
+        }
+
+        async function sendToN8N(blob) {
+            const formData = new FormData();
+            formData.append('audio', blob, `meeting_${meetingId}.webm`);
+            formData.append('meeting_id', meetingId);
+
+            try {
+                const response = await fetch(n8nWebhook, { method: 'POST', body: formData });
+                if (response.ok) {
+                    statusText.innerText = "✅ Запись успешно отправлена. Можно закрывать окно.";
+                    recordBtn.innerText = "ГОТОВО";
+                } else {
+                    statusText.innerText = "❌ Ошибка сервера n8n. Сохраните запись вручную.";
+                }
+            } catch (e) {
+                statusText.innerText = "❌ Ошибка сети при отправке.";
+            }
+        }
+    </script>
+</body>
+</html>
