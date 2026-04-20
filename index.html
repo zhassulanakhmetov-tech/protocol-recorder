@@ -25,7 +25,7 @@
     <script>
         const urlParams = new URLSearchParams(window.location.search);
         const meetingId = urlParams.get('id'); 
-        const n8nWebhook = "https://aversworkflow.app.n8n.cloud/webhook-test/recorder-test";
+        const n8nWebhook = "https://aversworkflow.app.n8n.cloud/webhook/recorder-test";
 
         document.getElementById('info').innerText = "ID Встречи: " + (meetingId || "не указан");
 
