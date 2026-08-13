@@ -14,6 +14,8 @@
         @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 75, 43, 0.4); } 70% { box-shadow: 0 0 0 20px rgba(255, 75, 43, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 75, 43, 0); } }
         .status { margin-top: 30px; font-size: 16px; padding: 10px 20px; border-radius: 20px; background: white; }
         .meeting-info { position: absolute; top: 20px; font-size: 14px; color: #606770; }
+        .dl { margin-top: 15px; padding: 12px 24px; border-radius: 20px; border: none; cursor: pointer; font-size: 16px; font-weight: bold; background: #1877f2; color: white; display: none; }
+        .dl:hover { background: #166fe5; }
     </style>
 </head>
 <body>
@@ -21,6 +23,7 @@
     <div id="timer">00:00:00</div>
     <button id="recordBtn" class="btn record">НАЧАТЬ ЗАПИСЬ</button>
     <div class="status" id="status">Микрофон готов</div>
+    <button id="dlBtn" class="dl">💾 Скачать запись</button>
 
     <script>
         const urlParams = new URLSearchParams(window.location.search);
@@ -33,10 +36,22 @@
         let audioChunks = [];
         let startTime;
         let timerInterval;
+        let lastBlob = null;
 
         const recordBtn = document.getElementById('recordBtn');
         const statusText = document.getElementById('status');
         const timerText = document.getElementById('timer');
+        const dlBtn = document.getElementById('dlBtn');
+
+        // страховка: скачать запись локально, если отправка не удалась
+        dlBtn.onclick = () => {
+            if (!lastBlob) return;
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(lastBlob);
+            a.download = `meeting_${meetingId || 'unknown'}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.webm`;
+            a.click();
+            URL.revokeObjectURL(a.href);
+        };
 
         recordBtn.onclick = async () => {
             if (!mediaRecorder || mediaRecorder.state === 'inactive') {
@@ -48,6 +63,7 @@
                     mediaRecorder.ondataavailable = event => audioChunks.push(event.data);
                     mediaRecorder.onstop = async () => {
                         const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                        lastBlob = audioBlob;
                         sendToN8N(audioBlob);
                     };
 
@@ -88,12 +104,28 @@
                 if (response.ok) {
                     statusText.innerText = "✅ Запись успешно отправлена. Можно закрывать окно.";
                     recordBtn.innerText = "ГОТОВО";
+                    dlBtn.style.display = "none";
                 } else {
-                    statusText.innerText = "❌ Ошибка сервера n8n. Сохраните запись вручную.";
+                    onSendFailure("❌ Ошибка сервера. Запись НЕ потеряна — скачайте её или попробуйте снова.");
                 }
             } catch (e) {
-                statusText.innerText = "❌ Ошибка сети при отправке.";
+                onSendFailure("❌ Ошибка сети. Запись НЕ потеряна — скачайте её или попробуйте снова.");
             }
+        }
+
+        // при сбое: даём скачать запись и повторить отправку, ничего не теряем
+        function onSendFailure(message) {
+            statusText.innerText = message;
+            dlBtn.style.display = "inline-block";
+            recordBtn.disabled = false;
+            recordBtn.innerText = "ПОВТОРИТЬ ОТПРАВКУ";
+            recordBtn.className = "btn record";
+            recordBtn.onclick = () => {
+                recordBtn.disabled = true;
+                recordBtn.innerText = "ОТПРАВКА...";
+                statusText.innerText = "Повторная отправка в n8n...";
+                sendToN8N(lastBlob);
+            };
         }
     </script>
 </body>
