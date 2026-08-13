@@ -102,9 +102,16 @@
             try {
                 const response = await fetch(n8nWebhook, { method: 'POST', body: formData });
                 if (response.ok) {
-                    statusText.innerText = "✅ Запись успешно отправлена. Можно закрывать окно.";
+                    statusText.innerText = "✅ Запись отправлена. Окно закроется через 3 секунды...";
                     recordBtn.innerText = "ГОТОВО";
                     dlBtn.style.display = "none";
+                    // автозакрытие; если браузер запретит — кнопка ГОТОВО закроет по клику
+                    recordBtn.disabled = false;
+                    recordBtn.onclick = () => window.close();
+                    setTimeout(() => {
+                        window.close();
+                        statusText.innerText = "✅ Запись отправлена. Можно закрыть окно.";
+                    }, 3000);
                 } else {
                     onSendFailure("❌ Ошибка сервера. Запись НЕ потеряна — скачайте её или попробуйте снова.");
                 }
